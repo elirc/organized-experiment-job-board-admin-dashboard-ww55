@@ -1,0 +1,150 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  REVIEWER
+  MODERATOR
+  ANALYST
+}
+
+enum JobPostingStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  FLAGGED
+  ARCHIVED
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  TEMPORARY
+  INTERNSHIP
+}
+
+enum ModerationReason {
+  SPAM
+  DISCRIMINATORY_LANGUAGE
+  SCAM_RISK
+  DUPLICATE
+  OTHER
+}
+
+enum ModerationCaseStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+model User {
+  id                       String           @id @default(uuid())
+  email                    String           @unique
+  name                     String
+  role                     UserRole
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+  submittedPostings        JobPosting[]     @relation("SubmittedPostings")
+  reviewedPostings         JobPosting[]     @relation("ReviewedPostings")
+  openedModerationCases    ModerationCase[] @relation("OpenedModerationCases")
+  assignedModerationCases  ModerationCase[] @relation("AssignedModerationCases")
+  resolvedModerationCases  ModerationCase[] @relation("ResolvedModerationCases")
+  savedSearches            SavedSearch[]
+  auditLogs                AuditLog[]
+}
+
+model Company {
+  id          String       @id @default(uuid())
+  name        String
+  websiteUrl  String?
+  riskScore   Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  jobPostings JobPosting[]
+
+  @@index([name])
+}
+
+model JobPosting {
+  id              String             @id @default(uuid())
+  companyId       String
+  title           String
+  location        String
+  employmentType  EmploymentType
+  description     String
+  salaryMin       Int?
+  salaryMax       Int?
+  status          JobPostingStatus   @default(PENDING_REVIEW)
+  submittedById   String
+  reviewedById    String?
+  decisionReason  String?
+  submittedAt     DateTime           @default(now())
+  reviewedAt      DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  company         Company            @relation(fields: [companyId], references: [id])
+  submittedBy     User               @relation("SubmittedPostings", fields: [submittedById], references: [id])
+  reviewedBy      User?              @relation("ReviewedPostings", fields: [reviewedById], references: [id])
+  moderationCases ModerationCase[]
+
+  @@index([status, submittedAt])
+  @@index([companyId])
+  @@index([submittedById])
+}
+
+model ModerationCase {
+  id              String                 @id @default(uuid())
+  postingId       String
+  openedById      String
+  assignedToId    String?
+  reason          ModerationReason
+  status          ModerationCaseStatus   @default(OPEN)
+  notes           String?
+  resolutionNotes String?
+  resolvedById    String?
+  resolvedAt      DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  posting         JobPosting             @relation(fields: [postingId], references: [id])
+  openedBy        User                   @relation("OpenedModerationCases", fields: [openedById], references: [id])
+  assignedTo      User?                  @relation("AssignedModerationCases", fields: [assignedToId], references: [id])
+  resolvedBy      User?                  @relation("ResolvedModerationCases", fields: [resolvedById], references: [id])
+
+  @@index([status, createdAt])
+  @@index([postingId])
+}
+
+model SavedSearch {
+  id        String   @id @default(uuid())
+  ownerId   String
+  name      String
+  filters   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  owner     User     @relation(fields: [ownerId], references: [id])
+
+  @@index([ownerId, updatedAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  actor      User     @relation(fields: [actorId], references: [id])
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+}
