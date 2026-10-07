@@ -212,3 +212,41 @@ What junior/mid/senior engineers notice:
   - `tests/unit/postingService.test.ts` - verify invalid transitions do not issue writes
   - `docs/architecture/request-lifecycle.md` - verify traces match real file/function names
 - Strong reviewer catch: docs that are not anchored to concrete functions quickly become stale and stop teaching anything.
+
+## Post-build review: journal claims versus shipped code
+
+A later review re-checked this journal against the code. Intent is recorded above; what shipped is recorded here.
+
+### Stage 5: "Ran prisma:generate, typecheck, test, build"
+This cannot be confirmed from the repository. `node_modules` is not present in this checkout. A committed `tsconfig.tsbuildinfo` suggests `tsc` ran at some point, but that proves nothing about the tests or the build. The earlier review (`code-review-findings.md`) recorded those commands failing. Treat the suite as unverified until someone re-runs it.
+
+### Decision: signed cookie demo auth
+The choice holds on its own terms: the browser cannot edit identity. Three consequences were not recorded:
+- `POST /api/session` issues any role to any caller (`src/app/api/session/route.ts:34-50`).
+- An unset `AUTH_SESSION_SECRET` falls back to a literal in source (`src/lib/auth/session.ts:32`), so cookies become forgeable.
+- There is no expiry or revocation on the server.
+
+The "Senior" line, "smallest acceptable trust boundary for a demo", is fair only if the route never ships beyond local development.
+
+### Decision: conditional posting update
+Shipped as described (`src/repositories/postingRepository.ts:149-173`). The same reasoning was not applied to moderation cases. `resolveModerationCase` reads outside the transaction and updates unconditionally (`src/services/moderationService.ts:39-49`, `src/repositories/moderationCaseRepository.ts:126-127`).
+
+### Slice reviewer focus, re-run
+
+| Slice check | Holds? | Evidence |
+| --- | --- | --- |
+| Slice 1: owner scoping on every saved-search query | yes | `savedSearchRepository.ts:50`, `:59-62`, `:82-85`, `:97-100`, `:107-110` |
+| Slice 1: follow-up read stays owner-scoped | yes (fixed) | `:96-101` |
+| Slice 2: cookie signature check | yes | `session.ts:72-78` |
+| Slice 2: invalid JSON becomes `INVALID_JSON` | yes | `src/lib/http/body.ts:17-24` |
+| Slice 3: `assertPostingDecisionAllowed` plus the transaction | yes | `postingService.ts:98-104` |
+| Slice 3: terminal case protection | sequentially yes; concurrently no | N3 |
+| Slice 3: "audit writes outside the transaction" | none found | all six `runInTransaction` blocks write their audit on `repositories` |
+| Slice 4: protected panels render only with a session | yes | `src/components/dashboard/AdminDashboard.tsx:99-107` |
+| Slice 4: role switch clears or rekeys caches | yes | `useAdminSession.ts:38-43`, `:55-61`; role- and user-keyed queries |
+| Slice 4: decisions refresh moderation data | yes | `src/hooks/usePostings.ts:49-53` |
+| Slice 5: route-level permission failure | yes | `tests/unit/authPermission.test.ts:19-27` |
+
+### Not mentioned anywhere in this journal
+- There is no `EMPLOYER` role, no organization ownership, and no background or internal job route. The product brief's employer-isolation and digest concerns have no surface in this implementation.
+- Every UI decision and resolution sends canned reason text (`PostingQueue.tsx:117`, `:130`, `:148`; `ModerationPanel.tsx:58`, `:73`). The validation that requires "meaningful" reasons is satisfied by constants.
